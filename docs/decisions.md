@@ -21,6 +21,9 @@ Short notes on non-obvious choices, newest first.
 - **The worker's database connection sends TCP keepalives**, because it is silent while a
   batch runs and holds the build lock. `DESIGN.md`, last section, says what that does
   and does not protect against.
+- **Each step of the edition workflow gets only the secrets it uses.** They were set for
+  the whole job, so the action that installs uv and the code of every package that gets
+  installed could read them. The first check only learns whether they are set.
 
 ## 2026-12-22 — Fixes from a second review of the site
 
