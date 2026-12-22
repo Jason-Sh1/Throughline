@@ -132,6 +132,26 @@ describe("splitLastWord", () => {
     const text = "Musk says SpaceX restricted Ukraine's Starlink connection";
     expect(splitLastWord(text).join("")).toBe(text);
   });
+
+  it("keeps a long ordinary word whole, but only the end of a longer one", () => {
+    expect(splitLastWord("It oversees telecommunications.")[1]).toBe("telecommunications.");
+    const address = "https://example.org/a/long/path/to/a/court/filing.pdf";
+    expect(splitLastWord(`See ${address}`)).toEqual([
+      "See https://example.org/a/long/path/t",
+      "o/a/court/filing.pdf",
+    ]);
+  });
+
+  it("does not take a headline without spaces for one long word", () => {
+    expect(splitLastWord("国会は新しい予算案を可決した")).toEqual(["国会は新しい予算案を可決し", "た"]);
+    expect(splitLastWord("予算案を可決 2026")).toEqual(["予算案を可決 ", "2026"]);
+  });
+
+  it("never cuts a character in half", () => {
+    const [lead, last] = splitLastWord("🗳️".repeat(30));
+    expect(lead + last).toBe("🗳️".repeat(30));
+    expect(lead.isWellFormed() && last.isWellFormed()).toBe(true);
+  });
 });
 
 describe("dates", () => {
@@ -185,6 +205,16 @@ describe("sentenceRuns", () => {
     const r = sentenceRuns(splitGlossary("Access was restored to Starshield.", [term("Starshield")]));
     expect(r.tail).toMatchObject({ kind: "term", text: "Starshield", after: "." });
     expect(flat(r)).toBe("Access was restored to Starshield.");
+  });
+
+  it("does not tie a long term to the source numbers: together they can be wider than a phone", () => {
+    const act = "International Emergency Economic Powers Act";
+    for (const text of [`The order cites the ${act}.`, `The order cites the ${act} `]) {
+      const r = sentenceRuns(splitGlossary(text, [term(act)]));
+      expect(r.lead.at(-1)).toMatchObject({ kind: "term", text: act });
+      expect(r.tail).toEqual({ kind: "text", text: "" });
+      expect(flat(r)).toBe(text.trimEnd());
+    }
   });
 
   it("loses no text in awkward cases", () => {

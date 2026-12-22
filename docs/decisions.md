@@ -27,6 +27,12 @@ Short notes on non-obvious choices, newest first.
   was published last. Finishing yesterday's edition this morning used to put it on top
   of today's. So an edition's date has to be right: one with a date in the future
   would hide the real ones until that day has passed.
+- **Long words break instead of widening the page** (`overflow-wrap: anywhere`). The
+  source numbers still stay on the line of the word before them, but only with its last
+  20 characters: a web address or a headline without spaces used to be one unbreakable
+  piece. A glossary term wider than the line now wraps inside its button, so the
+  punctuation after it moved into the button too. Outside, it would stand alone at the
+  right edge of the page.
 
 ## 2026-11-24 — Reader UI review fixes
 

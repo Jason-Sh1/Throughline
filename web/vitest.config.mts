@@ -9,7 +9,7 @@ export default defineConfig({
   // compiled here.
   oxc: { jsx: { runtime: "automatic" } },
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
     environment: "node",
   },
 });

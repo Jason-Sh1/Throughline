@@ -69,8 +69,7 @@ export function Cited({
   const cited = useMemo(() => citedSources(sourceIds, sources), [sourceIds, sources]);
   const numbers = cited.map((s) => sigla[s.article_id]);
   const active = activeKey === key;
-  // Kept together on one line: a glossary term with the punctuation after it, and the
-  // last word of the sentence with its source numbers.
+  // Kept together on one line: the last word of the sentence and its source numbers.
   const { lead, tail } = useMemo(
     () => sentenceRuns(segments ?? [{ kind: "text", text }]),
     [segments, text],
@@ -80,8 +79,12 @@ export function Cited({
     if (cited.length > 0) open(key, { kind: "sources", quote: text, sources: cited, sigla });
   };
 
-  const term = (run: Extract<Run, { kind: "term" }>) => (
+  // The punctuation after a term is part of its button. A term wider than the line wraps
+  // inside the button, which is then as wide as the line: a comma after it would stand
+  // alone at the far right.
+  const term = (run: Extract<Run, { kind: "term" }>, index?: number) => (
     <button
+      key={index}
       type="button"
       className="term"
       aria-haspopup="dialog"
@@ -96,7 +99,8 @@ export function Cited({
         });
       }}
     >
-      {run.text}
+      <span>{run.text}</span>
+      {run.after}
     </button>
   );
 
@@ -110,25 +114,9 @@ export function Cited({
         showSources();
       }}
     >
-      {lead.map((run, i) =>
-        run.kind === "text" ? (
-          run.text
-        ) : (
-          <span key={i} className="whitespace-nowrap">
-            {term(run)}
-            {run.after}
-          </span>
-        ),
-      )}
+      {lead.map((run, i) => (run.kind === "text" ? run.text : term(run, i)))}
       <span className="whitespace-nowrap">
-        {tail.kind === "text" ? (
-          tail.text
-        ) : (
-          <>
-            {term(tail)}
-            {tail.after}
-          </>
-        )}
+        {tail.kind === "text" ? tail.text : term(tail)}
         {cited.length > 0 && (
           <button
             type="button"

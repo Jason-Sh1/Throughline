@@ -121,13 +121,26 @@ export function markGlossary<K extends string>(
 }
 
 /**
+ * The most characters the UI keeps on one line with whatever follows them (source marks,
+ * a link icon). A longer piece could be wider than a small phone.
+ */
+const MAX_KEPT_TOGETHER = 20;
+
+// Only the end of a very long word counts, such as a web address. Chinese and Japanese
+// have no spaces between words, so there it is the last character.
+const LAST_WORD = new RegExp(
+  `(?:[^\\s\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}]{1,${MAX_KEPT_TOGETHER}}|\\S)$`,
+  "u",
+);
+
+/**
  * Split off the last word of a sentence, so the UI can keep it on the same line as
- * whatever follows it (source marks, a link icon). Returns [everything before, last word].
+ * whatever follows it. Returns [everything before, last word].
  */
 export function splitLastWord(text: string): [string, string] {
   const trimmed = text.trimEnd();
-  const at = trimmed.lastIndexOf(" ");
-  return at === -1 ? ["", trimmed] : [trimmed.slice(0, at + 1), trimmed.slice(at + 1)];
+  const last = LAST_WORD.exec(trimmed)?.[0] ?? "";
+  return [trimmed.slice(0, trimmed.length - last.length), last];
 }
 
 export type Run =
@@ -141,7 +154,8 @@ const CLOSING_PUNCTUATION = /^[.,;:!?)\]\u2019\u201d"']+/;
  * free to break a line right after one, which would start the next line with a
  * period or comma; so each term carries the punctuation that follows it (`after`).
  * The sentence's last piece (`tail`) is split off so the source numbers can stay on
- * the same line as it: the last word, or a term when the sentence ends with one.
+ * the same line as it: the last word, or a term when the sentence ends with one. A long
+ * term stays in `lead` and the tail is empty.
  * No text is lost: lead + tail, read in order, is the original sentence.
  */
 export function sentenceRuns(segments: Segment[]): { lead: Run[]; tail: Run } {
@@ -161,17 +175,23 @@ export function sentenceRuns(segments: Segment[]): { lead: Run[]; tail: Run } {
   });
   const last = runs.pop();
   if (!last) return { lead: [], tail: { kind: "text", text: "" } };
-  if (last.kind === "term") return { lead: runs, tail: last };
+  if (last.kind === "term") return endWithTerm(runs, last);
   if (!last.text.trim()) {
     // Only spaces after a term: the term is the real end of the sentence.
     const prev = runs.pop();
-    if (prev?.kind === "term") return { lead: runs, tail: prev };
+    if (prev?.kind === "term") return endWithTerm(runs, prev);
     if (prev) runs.push(prev);
     return { lead: runs, tail: { kind: "text", text: "" } };
   }
   const [before, word] = splitLastWord(last.text);
   if (before) runs.push({ kind: "text", text: before });
   return { lead: runs, tail: { kind: "text", text: word } };
+}
+
+function endWithTerm(lead: Run[], term: Run): { lead: Run[]; tail: Run } {
+  return term.text.length > MAX_KEPT_TOGETHER
+    ? { lead: [...lead, term], tail: { kind: "text", text: "" } }
+    : { lead, tail: term };
 }
 
 const MONTHS = [
