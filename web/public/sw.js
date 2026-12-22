@@ -3,8 +3,8 @@
 // explained. Bump VERSION to drop old caches after a change to this file.
 //
 // - Pages: network first. A copy of every page that loads is kept. The copy is served
-//   when the network fails, answers with a server error, or takes longer than
-//   NETWORK_PATIENCE_MS; if there is no copy, the /offline page is.
+//   when the network fails, answers with a server error or an error page, or takes
+//   longer than NETWORK_PATIENCE_MS; if there is no copy, the /offline page is.
 // - The Today screen sends the edition's id and its story pages ("cache-edition").
 //   The first time an edition is seen they are fetched in the background, so stories
 //   open offline even if the reader never opened them online. Story pages from older
@@ -18,7 +18,7 @@
 // Nothing here stores anything about the reader; it only stores public pages. When
 // signed-in pages arrive (M6), they must be excluded from the page cache.
 
-const VERSION = "v2";
+const VERSION = "v3";
 const PAGES = `throughline-pages-${VERSION}`;
 const ASSETS = `throughline-assets-${VERSION}`;
 const OFFLINE_URL = "/offline";
@@ -154,13 +154,17 @@ async function pageFromNetworkFirst(event) {
   const fromNetwork = fetch(request).then(async (response) => {
     if (!response.ok) return response;
     const copy = response.clone();
+    const text = copy.text();
     event.waitUntil(
-      copy.text().then((html) =>
+      text.then((html) =>
         html.includes(ERROR_MARK)
           ? undefined
           : cache.put(path, new Response(html, { status: 200, headers: copy.headers })),
       ),
     );
+    // An error page can arrive with status 200, and a stored copy is better than that.
+    // So with a stored copy, read the whole page before showing it.
+    if (stored && (await text).includes(ERROR_MARK)) return null;
     return response;
   });
 

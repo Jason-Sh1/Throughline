@@ -1,6 +1,7 @@
 // The service worker (public/sw.js) is plain JavaScript served as-is, so it cannot be
-// imported. This test pulls its one pure function out of the file text and checks it:
-// a stored page is useless offline if the assets its HTML refers to are missed.
+// imported. The first tests pull its one pure function out of the file text: a stored
+// page is useless offline if the assets its HTML refers to are missed. The others run
+// the whole file with stand-ins for the browser's caches and network.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -46,5 +47,63 @@ describe("service worker assetUrls", () => {
   it("returns nothing for a page with no build assets, and ignores other paths", () => {
     expect(assetUrls("<p>plain</p>")).toEqual([]);
     expect(assetUrls('<a href="/story/12">x</a><img src="/icon.svg">')).toEqual([]);
+  });
+});
+
+describe("service worker page requests", () => {
+  const ORIGIN = "https://news.example";
+  const good = '<main id="main">The morning edition</main>';
+  const failed = '<main id="main" data-edition-state="error">The edition didn’t load</main>';
+
+  type Listener = (event: object) => void;
+
+  /** Starts the worker with one stored page (or none) and opens "/" through it. */
+  async function openToday(answer: Response, stored?: string) {
+    const pages = new Map<string, Response>();
+    if (stored) pages.set("/", new Response(stored));
+    const cache = {
+      match: async (path: string) => pages.get(path)?.clone(),
+      put: async (path: string, page: Response) => void pages.set(path, page),
+    };
+    const listeners: Record<string, Listener> = {};
+    const self = {
+      location: { origin: ORIGIN },
+      addEventListener: (type: string, listener: Listener) => (listeners[type] = listener),
+    };
+    new Function("self", "caches", "fetch", source)(
+      self,
+      { open: async () => cache },
+      async () => answer,
+    );
+
+    const background: Promise<unknown>[] = [];
+    let shown: Promise<Response> | undefined;
+    listeners.fetch({
+      request: { method: "GET", mode: "navigate", url: `${ORIGIN}/` },
+      respondWith: (page: Promise<Response>) => (shown = page),
+      waitUntil: (work: Promise<unknown>) => background.push(work),
+    });
+    const html = await (await shown!).text();
+    await Promise.all(background);
+    return { html, stored: await pages.get("/")?.text() };
+  }
+
+  it("shows the stored edition instead of a page that says it didn't load", async () => {
+    const { html, stored } = await openToday(new Response(failed), good);
+    expect(html).toBe(good);
+    expect(stored).toBe(good);
+  });
+
+  it("shows that page when there is no stored edition, and does not store it", async () => {
+    const { html, stored } = await openToday(new Response(failed));
+    expect(html).toBe(failed);
+    expect(stored).toBeUndefined();
+  });
+
+  it("shows a new edition and stores it in place of the old one", async () => {
+    const newer = '<main id="main">The evening edition</main>';
+    const { html, stored } = await openToday(new Response(newer), good);
+    expect(html).toBe(newer);
+    expect(stored).toBe(newer);
   });
 });

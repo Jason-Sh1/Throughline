@@ -62,6 +62,9 @@ body {
   line-height: 1.55;
   font-variant-numeric: oldstyle-nums;
   text-rendering: optimizeLegibility;
+  /* A word that is wider than its line (a web address, say) breaks instead of making
+     the page scroll sideways. */
+  overflow-wrap: anywhere;
 }
 
 ::selection {
@@ -178,11 +181,18 @@ a {
 
 .term {
   font: inherit;
+  /* It can sit in a piece that is kept on one line; a term wider than the line still wraps. */
+  white-space: normal;
+  text-align: start;
   color: inherit;
   background: none;
   border: 0;
   padding: 0;
   cursor: help;
+}
+
+/* The term itself, without the punctuation after it. */
+.term > span {
   text-decoration: underline dotted var(--note);
   text-decoration-thickness: 2px;
   text-underline-offset: 0.22em;

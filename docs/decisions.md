@@ -2,6 +2,38 @@
 
 Short notes on non-obvious choices, newest first.
 
+## 2026-12-22 — Fixes from a second review of the site
+
+- **A failed read never replaces a good Today page.** Next stores Today and refreshes
+  it in the background, and it keeps the old page only if the refresh stops with an
+  error. Today used to return its "didn't load" message instead, so that message was
+  stored and served to everyone. Now the page calls `connection()` first, which means
+  "this needs a real request": a refresh has none, so it stops and the good page stays.
+- **A site built while the store is down still says so in plain words.** There is no
+  stored page then, and the same call makes Today render on each request: readers get
+  the message until the store answers, then the edition. Today stays like that until
+  the next deploy, which stores it again. Throwing an error, as the story page does,
+  would have made that build fail.
+- **The service worker treats an error page like a server error**, whatever its
+  status: if it holds a copy of the page, it shows the copy. To know, it reads the
+  whole page first, still within its 4-second limit.
+- **Every read from Supabase has a 5-second limit.** There was none, so a story page
+  waited as long as a slow server took. The limit is a timer raced against the read,
+  not an `AbortSignal`: Next drops the signal when it refreshes a cached answer, and
+  with a signal it no longer merges a page's identical reads into one. A story that
+  cannot be loaded still takes about 10 seconds to say so, because Next asks for the
+  page's title once more when it builds the error page.
+- **The newest edition is the one with the latest date and slot**, not the one that
+  was published last. Finishing yesterday's edition this morning used to put it on top
+  of today's. So an edition's date has to be right: one with a date in the future
+  would hide the real ones until that day has passed.
+- **Long words break instead of widening the page** (`overflow-wrap: anywhere`). The
+  source numbers still stay on the line of the word before them, but only with its last
+  20 characters: a web address or a headline without spaces used to be one unbreakable
+  piece. A glossary term wider than the line now wraps inside its button, so the
+  punctuation after it moved into the button too. Outside, it would stand alone at the
+  right edge of the page.
+
 ## 2026-11-24 — M8 preparation
 
 - **The schedule has an off switch.** `editions.yml` runs three times a day, but a

@@ -189,6 +189,7 @@ describe("loading from Supabase", () => {
     process.env = { ...env };
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   function configure(responses: Record<string, unknown>) {
@@ -200,7 +201,15 @@ describe("loading from Supabase", () => {
       const key = Object.keys(responses).find((k) => url.includes(k));
       const body = key ? responses[key] : null;
       if (body === "fail") return { ok: false, status: 503, json: async () => ({}) };
-      return { ok: true, status: 200, json: async () => body };
+      if (body === "never answers") return new Promise(() => {});
+      if (body === "never finishes") {
+        return { ok: true, status: 200, json: () => new Promise(() => {}) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => (typeof body === "function" ? body(url) : body),
+      };
     });
     return calls;
   }
@@ -226,6 +235,50 @@ describe("loading from Supabase", () => {
     expect(result.edition.cards).toHaveLength(1);
     expect(calls[0]).toContain("https://db.example/rest/v1/editions?status=eq.published");
     expect(calls[1]).toContain("edition_id=eq.7");
+  });
+
+  type EditionRow = { edition_date: string; slot: string; published_at: string };
+
+  /** The editions table, answering `order` and `limit` the way PostgREST does. */
+  function editionsTable(rows: EditionRow[]) {
+    return (url: string) => {
+      const query = new URL(url).searchParams;
+      const order = query.get("order")!.split(",").map((key) => key.split("."));
+      const compare = (a: Record<string, string>, b: Record<string, string>) => {
+        for (const [column, direction] of order) {
+          const difference = Number(a[column] > b[column]) - Number(a[column] < b[column]);
+          if (difference !== 0) return direction === "desc" ? -difference : difference;
+        }
+        return 0;
+      };
+      return rows
+        .map((row, i) => ({ ...row, id: String(i + 1), created_at: row.published_at }))
+        .sort(compare)
+        .slice(0, Number(query.get("limit")));
+    };
+  }
+
+  const yesterdayEvening = { edition_date: "2026-11-23", slot: "evening" };
+  const morning = { edition_date: "2026-11-24", slot: "morning" };
+  const midday = { edition_date: "2026-11-24", slot: "midday" };
+  const evening = { edition_date: "2026-11-24", slot: "evening" };
+
+  it.each([
+    ["yesterday's was finished late", [morning, yesterdayEvening], morning],
+    ["the morning one was finished after midday", [midday, morning], midday],
+    ["every edition came out in order", [morning, midday, evening], evening],
+  ])("shows the newest edition when %s", async (_, inOrderOfPublishing, newest) => {
+    const rows = inOrderOfPublishing.map((edition, i) => {
+      return { ...edition, published_at: `2026-11-24T1${i}:00:00Z` };
+    });
+    configure({
+      "/editions?": editionsTable(rows),
+      "/edition_cards?": [{ rank: 1, tier: "full", cards: { card: full } }],
+    });
+    const result = await getLatestEdition();
+    if (result.state !== "ready") throw new Error("expected an edition");
+    const { date, slot } = result.edition;
+    expect({ edition_date: date, slot }).toEqual(newest);
   });
 
   it("reports an empty store and a failed request as different states", async () => {
@@ -259,5 +312,26 @@ describe("loading from Supabase", () => {
     expect((await getStory(56)).state).toBe("error");
     configure({ "/editions?": "fail" });
     expect((await getStory(10)).state).toBe("error");
+  });
+
+  it.each([
+    ["the edition", { "/editions?": "never answers" }],
+    ["the edition's cards", { "/edition_cards?": "never answers" }],
+    ["an earlier story", { "/cards?": "never answers" }],
+    ["an answer that stops halfway", { "/cards?": "never finishes" }],
+  ])("waits 5 seconds for %s, then reports an error", async (_, quiet) => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    configure({
+      "/editions?": [{ id: 7, edition_date: "2026-11-24", slot: "midday" }],
+      "/edition_cards?": [{ rank: 1, tier: "full", cards: { card: full } }],
+      ...quiet,
+    });
+    let state = "still waiting";
+    void getStory(56).then((result) => (state = result.state));
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(state).toBe("still waiting");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state).toBe("error");
   });
 });
