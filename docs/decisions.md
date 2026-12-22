@@ -2,6 +2,22 @@
 
 Short notes on non-obvious choices, newest first.
 
+## 2026-12-22 — Fixes from a second review of the site
+
+- **A failed read never replaces a good Today page.** Next stores Today and refreshes
+  it in the background, and it keeps the old page only if the refresh stops with an
+  error. Today used to return its "didn't load" message instead, so that message was
+  stored and served to everyone. Now the page calls `connection()` first, which means
+  "this needs a real request": a refresh has none, so it stops and the good page stays.
+- **A site built while the store is down still says so in plain words.** There is no
+  stored page then, and the same call makes Today render on each request: readers get
+  the message until the store answers, then the edition. Today stays like that until
+  the next deploy, which stores it again. Throwing an error, as the story page does,
+  would have made that build fail.
+- **The service worker treats an error page like a server error**, whatever its
+  status: if it holds a copy of the page, it shows the copy. To know, it reads the
+  whole page first, still within its 4-second limit.
+
 ## 2026-11-24 — Reader UI review fixes
 
 An independent review of the reader UI found real problems; these are the changes.

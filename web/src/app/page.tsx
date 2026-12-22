@@ -2,6 +2,7 @@
 // one-line stories, and an end. No infinite scroll (CLAUDE.md, UX rules).
 
 import Link from "next/link";
+import { connection } from "next/server";
 import { Cited, StorySources } from "@/components/cited";
 import { ChevronIcon } from "@/components/icons";
 import { Masthead } from "@/components/masthead";
@@ -17,6 +18,12 @@ import type { FullCard, OneLinerCard } from "@/lib/types";
 
 export default async function Today() {
   const result = await getLatestEdition();
+
+  // Next stores this page and refreshes it in the background. A failed read must not
+  // replace a good stored page, so the message below waits for a real request. A refresh
+  // has none: it stops here, and the last good page stays. A reader only gets the message
+  // when there is no stored page, because the store was down when the site was built.
+  if (result.state === "error") await connection();
 
   if (result.state !== "ready") {
     return (
