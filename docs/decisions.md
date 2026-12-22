@@ -2,6 +2,14 @@
 
 Short notes on non-obvious choices, newest first.
 
+## 2026-12-22 — Fixes from a review of the deploy preparation
+
+- **The 14-day purge has its own workflow** (`purge.yml`) and runs every night. As the
+  last step of the evening edition it was skipped whenever that edition failed, and it
+  never ran while editions were switched off, although the text was still stored. As
+  long as there is no `DATABASE_URL` secret it does nothing and stays green. After that,
+  any problem turns the run red.
+
 ## 2026-12-22 — Fixes from a second review of the site
 
 - **A failed read never replaces a good Today page.** Next stores Today and refreshes
@@ -48,9 +56,8 @@ Short notes on non-obvious choices, newest first.
   may be waiting on a batch that is already paid for.
 - **Workflow inputs go through `env`**, never into the script text, so a typed
   value cannot be run as shell.
-- **The nightly re-cluster and the 14-day purge ride on the evening run** instead of
-  separate schedules: one fewer thing to keep in sync, and the purge the Privacy
-  page promises runs whenever editions do.
+- **The nightly re-cluster rides on the evening run** instead of a separate schedule:
+  one fewer thing to keep in sync. (The 14-day purge did too until 2026-12-22.)
 
 ## 2026-11-24 — Reader UI review fixes
 

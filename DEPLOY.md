@@ -48,9 +48,12 @@ editions; the pipeline writes through the connection string.
    **Variables** tab, add **`EDITIONS_ENABLED`** = `true`. Editions then build at
    10:30, 16:30 and 22:30 UTC. Set the variable to anything else to pause.
    - Optional variables `EDITION_FULL` and `EDITION_TAIL` change the edition size.
-4. Failures email you (GitHub's default for scheduled workflows). The evening run
-   also re-clusters and deletes article text older than 14 days, which the Privacy
-   page promises.
+4. Failures email you (GitHub's default for scheduled workflows).
+5. Another workflow, **Purge old article text**, runs every night by itself and deletes
+   article text older than 14 days, which the Privacy page promises. It needs only the
+   `DATABASE_URL` secret, and it keeps running while editions are paused. Start it once
+   by hand (Actions > Purge old article text > Run workflow): the log should end with
+   "Purged raw text from 0 articles" on a new database.
 
 ## 3. Website (Vercel)
 
@@ -78,11 +81,13 @@ The site caches an edition for 5 minutes, so a new edition can take that long to
 
 ## Turning things off
 
-- Pause editions: set the `EDITIONS_ENABLED` variable to `false`. Nothing else runs
-  on a schedule.
+- Pause editions: set the `EDITIONS_ENABLED` variable to `false`. The nightly purge
+  keeps running, and it should: article text stays in the database while editions are
+  paused. Keep the `DATABASE_URL` secret for as long as the database exists.
 - Take the site down: delete or pause the Vercel project. The database is untouched.
-- Supabase pauses the project by itself after a week with no requests; a running
-  schedule counts as activity.
+- Supabase pauses a free project by itself after a week with too little activity. Three
+  editions a day are plenty. While editions are paused, the nightly purge alone may not
+  be enough.
 
 ## Not part of this checklist
 

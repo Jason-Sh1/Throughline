@@ -84,11 +84,11 @@ jobs:
         run: make sync-sources fetch cluster
       - name: Build and publish the edition
         run: make edition SLOT="$SLOT" ARGS="$EDITION_ARGS"
-      # Once a day, after the evening edition: merge / split clusters and delete
-      # article text older than 14 days (the privacy page promises this).
-      - name: Nightly re-cluster and purge
+      # Once a day, after the evening edition: merge / split clusters. (Deleting old
+      # article text has its own workflow, purge.yml.)
+      - name: Nightly re-cluster
         if: env.SLOT == 'evening'
-        run: make recluster purge
+        run: make recluster
       - name: Report
         if: always()
         run: |
