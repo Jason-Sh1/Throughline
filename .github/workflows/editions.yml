@@ -1,0 +1,131 @@
+name: Editions
+
+# The production pipeline: ingest, cluster, build and publish one edition, three times
+# a day. It writes to the real database (secret DATABASE_URL) and calls the Anthropic
+# API, so scheduled runs do nothing until the repository variable EDITIONS_ENABLED is
+# set to "true" (Settings > Secrets and variables > Actions > Variables). Setting it
+# back to anything else pauses the schedule. Manual runs always work.
+# Setup and cost notes: DEPLOY.md.
+
+on:
+  schedule:
+    # UTC. 10:30 is 6:30 am US Eastern in summer and 5:30 am in winter.
+    - cron: "30 10 * * *" # morning
+    - cron: "30 16 * * *" # midday
+    - cron: "30 22 * * *" # evening
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "Edition slot. Readers see the latest slot of a day: evening hides that day's morning and midday"
+        type: choice
+        options: [morning, midday, evening]
+        default: morning
+      date:
+        description: "Edition date, YYYY-MM-DD (blank = the US Eastern day this run was created)"
+        default: ""
+      full:
+        description: "Stories that get a full briefing"
+        default: ""
+      tail:
+        description: "Stories that get a one-line item"
+        default: ""
+
+# One pipeline run at a time. A run that is still going is never cancelled: it may be
+# waiting on a batch that is already paid for.
+concurrency:
+  group: editions
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read # to look up when this run was created
+
+jobs:
+  edition:
+    if: github.event_name == 'workflow_dispatch' || vars.EDITIONS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    # No secrets here: every step would get them, package installs included. Each step
+    # below names the ones it uses.
+    env:
+      CRAWLER_CONTACT: https://github.com/${{ github.repository }}
+      # Today shows 8 to 12 briefings (CLAUDE.md). Override with repository variables.
+      FULL: ${{ inputs.full || vars.EDITION_FULL || '10' }}
+      TAIL: ${{ inputs.tail || vars.EDITION_TAIL || '6' }}
+      # Passed through the environment, never pasted into a script.
+      SLOT_INPUT: ${{ inputs.slot }}
+      DATE_INPUT: ${{ inputs.date }}
+      SCHEDULE: ${{ github.event.schedule }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Check secrets
+        env: # only whether they are set
+          DATABASE_URL: ${{ secrets.DATABASE_URL != '' }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+        run: |
+          for v in DATABASE_URL ANTHROPIC_API_KEY; do
+            [ "${!v}" = true ] || { echo "::error title=Missing secret::$v is not set as a repository secret (see DEPLOY.md)"; exit 1; }
+          done
+      - name: Pick the slot and the date
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "${SLOT_INPUT:-}" in
+            morning|midday|evening) slot="$SLOT_INPUT" ;;
+            *) case "$SCHEDULE" in
+                 "30 10 * * *") slot=morning ;;
+                 "30 16 * * *") slot=midday ;;
+                 *) slot=evening ;;
+               esac ;;
+          esac
+          # Readers see the edition with the newest date, so it has to be the day the edition
+          # belongs to: the US Eastern day this run was created. That stays right when
+          # GitHub starts the evening run after midnight UTC, and when somebody runs a
+          # failed run again the next morning.
+          if [ -z "$DATE_INPUT" ]; then
+            created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+            day=$(TZ=America/New_York date -d "$created" +%F)
+          else
+            day="$DATE_INPUT"
+          fi
+          [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "::error::The date must look like 2026-12-22"; exit 1; }
+          [[ ! "$day" > "$(TZ=America/New_York date +%F)" ]] || { echo "::error::$day is in the future, and would hide every edition before it"; exit 1; }
+          [[ "$FULL" =~ ^[0-9]+$ && "$TAIL" =~ ^[0-9]+$ ]] || { echo "::error::FULL and TAIL must be numbers"; exit 1; }
+          {
+            echo "SLOT=$slot"
+            echo "EDITION_ARGS=--full $FULL --tail $TAIL --wait 3000 --date $day"
+            echo "STARTED=$(date -u +%FT%TZ)"
+          } >> "$GITHUB_ENV"
+      - name: Install worker deps (CPU-only torch)
+        run: |
+          cd worker && uv sync --python 3.12
+          cd .. && make embed-deps
+      - name: Ingest and cluster
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GUARDIAN_API_KEY: ${{ secrets.GUARDIAN_API_KEY }}
+        run: make sync-sources fetch cluster
+      - name: Build and publish the edition
+        id: build
+        # Shorter than the job's limit: GitHub cancels a job that runs out of time, and a
+        # cancelled run is not a failed one. A step that runs out of time fails the run.
+        timeout-minutes: 100
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: make edition SLOT="$SLOT" ARGS="$EDITION_ARGS"
+      # Once a day, after the evening edition: merge / split clusters. (Deleting old
+      # article text has its own workflow, purge.yml.)
+      - name: Nightly re-cluster
+        if: env.SLOT == 'evening'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: make recluster
+      # Fails the run when the edition was not published. Last, so that the steps above
+      # still happen.
+      - name: Report
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: cd worker && uv run python -m common.edition_report --since "$STARTED"

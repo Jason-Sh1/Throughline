@@ -29,8 +29,10 @@ make validate-feeds
 make dev                  # web app on http://localhost:3000
 ```
 
-Database: create a Supabase project, then `supabase link` and `supabase db push`
-to apply `supabase/migrations/`. Set `DATABASE_URL` and run `make sync-sources`.
+Database: create a Supabase project, then `supabase link <project-ref>` and
+`supabase db push --remote` (Supabase CLI 3 or newer) to apply `supabase/migrations/`.
+Set `DATABASE_URL` and run `make sync-sources`. For the existing project, follow
+[DEPLOY.md](DEPLOY.md) instead.
 
 Pipeline (needs `DATABASE_URL`):
 

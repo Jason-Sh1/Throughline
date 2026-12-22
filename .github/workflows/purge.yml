@@ -1,0 +1,39 @@
+name: Purge old article text
+
+# The Privacy page promises that article text is deleted after 14 days. This job keeps
+# that promise by itself: it is not a step of the edition run, which would skip it
+# whenever an edition fails, and it does not look at EDITIONS_ENABLED, because the text
+# is still stored while editions are paused.
+
+on:
+  schedule:
+    - cron: "17 7 * * *" # UTC, once a night, away from the edition runs
+  workflow_dispatch:
+
+concurrency:
+  group: purge
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v7
+      - name: Install worker deps
+        run: cd worker && uv sync --python 3.12
+      # Before the database is set up there is nothing to delete, and a failure email every
+      # night would only teach people to ignore them. From then on, any problem fails the run.
+      - name: Delete article text older than 14 days
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::notice title=Nothing to delete::The repository secret DATABASE_URL is not set, so there is no database yet (see DEPLOY.md)."
+            exit 0
+          fi
+          make purge

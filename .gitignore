@@ -9,6 +9,7 @@ __pycache__/
 .ruff_cache/
 node_modules/
 .next/
+supabase/.temp/
 worker/out/
 worker/evals/.cache/
 worker/evals/results/

@@ -2,6 +2,29 @@
 
 Short notes on non-obvious choices, newest first.
 
+## 2026-12-22 — Fixes from a review of the deploy preparation
+
+- **The 14-day purge has its own workflow** (`purge.yml`) and runs every night. As the
+  last step of the evening edition it was skipped whenever that edition failed, and it
+  never ran while editions were switched off, although the text was still stored. As
+  long as there is no `DATABASE_URL` secret it does nothing and stays green. After that,
+  any problem turns the run red.
+- **An edition that was not published fails its run.** It used to be a green run with a
+  warning, and GitHub sends emails only about failed runs, so a missing edition stayed
+  unnoticed. The check is the last step, so the evening re-cluster still happens, and it
+  looks only at what this run recorded, never at an earlier edition.
+- **An edition gets the date its run was created, in US Eastern time.** The date used to
+  be the UTC day of the build. An evening run that GitHub starts late, after midnight
+  UTC, would then be dated tomorrow, and because the reader shows the newest date first
+  it would hide tomorrow's morning and midday editions. A run that is started again the
+  next day keeps its date and slot. A date in the future is refused.
+- **The worker's database connection sends TCP keepalives**, because it is silent while a
+  batch runs and holds the build lock. `DESIGN.md`, last section, says what that does
+  and does not protect against.
+- **Each step of the edition workflow gets only the secrets it uses.** They were set for
+  the whole job, so the action that installs uv and the code of every package that gets
+  installed could read them. The first check only learns whether they are set.
+
 ## 2026-12-22 — Fixes from a second review of the site
 
 - **A failed read never replaces a good Today page.** Next stores Today and refreshes
@@ -33,6 +56,23 @@ Short notes on non-obvious choices, newest first.
   piece. A glossary term wider than the line now wraps inside its button, so the
   punctuation after it moved into the button too. Outside, it would stand alone at the
   right edge of the page.
+
+## 2026-11-24 — M8 preparation
+
+- **The schedule has an off switch.** `editions.yml` runs three times a day, but a
+  scheduled run does nothing unless the repository variable `EDITIONS_ENABLED` is
+  `true`. Merging the file therefore spends nothing and sends no failure emails;
+  the pipeline starts only when the database secret is in place and the switch is
+  flipped. Manual runs always work, for the first test.
+- **Edition size defaults to 10 briefings and 6 short items** in the schedule
+  (the builder's own default is 50 and 30). Today shows 8 to 12 cards by rule, and
+  a smaller edition keeps the estimated cost well under the per-edition cap.
+- **One pipeline run at a time**, and a running one is never cancelled, because it
+  may be waiting on a batch that is already paid for.
+- **Workflow inputs go through `env`**, never into the script text, so a typed
+  value cannot be run as shell.
+- **The nightly re-cluster rides on the evening run** instead of a separate schedule:
+  one fewer thing to keep in sync. (The 14-day purge did too until 2026-12-22.)
 
 ## 2026-11-24 — Reader UI review fixes
 
