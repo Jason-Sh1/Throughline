@@ -2,6 +2,85 @@
 
 Short notes on non-obvious choices, newest first.
 
+## 2026-12-22 — Fixes from a second review of the site
+
+- **A failed read never replaces a good Today page.** Next stores Today and refreshes
+  it in the background, and it keeps the old page only if the refresh stops with an
+  error. Today used to return its "didn't load" message instead, so that message was
+  stored and served to everyone. Now the page calls `connection()` first, which means
+  "this needs a real request": a refresh has none, so it stops and the good page stays.
+- **A site built while the store is down still says so in plain words.** There is no
+  stored page then, and the same call makes Today render on each request: readers get
+  the message until the store answers, then the edition. Today stays like that until
+  the next deploy, which stores it again. Throwing an error, as the story page does,
+  would have made that build fail.
+- **The service worker treats an error page like a server error**, whatever its
+  status: if it holds a copy of the page, it shows the copy. To know, it reads the
+  whole page first, still within its 4-second limit.
+- **Every read from Supabase has a 5-second limit.** There was none, so a story page
+  waited as long as a slow server took. The limit is a timer raced against the read,
+  not an `AbortSignal`: Next drops the signal when it refreshes a cached answer, and
+  with a signal it no longer merges a page's identical reads into one. A story that
+  cannot be loaded still takes about 10 seconds to say so, because Next asks for the
+  page's title once more when it builds the error page.
+- **The newest edition is the one with the latest date and slot**, not the one that
+  was published last. Finishing yesterday's edition this morning used to put it on top
+  of today's. So an edition's date has to be right: one with a date in the future
+  would hide the real ones until that day has passed.
+- **Long words break instead of widening the page** (`overflow-wrap: anywhere`). The
+  source numbers still stay on the line of the word before them, but only with its last
+  20 characters: a web address or a headline without spaces used to be one unbreakable
+  piece. A glossary term wider than the line now wraps inside its button, so the
+  punctuation after it moved into the button too. Outside, it would stand alone at the
+  right edge of the page.
+
+## 2026-11-24 — Reader UI review fixes
+
+An independent review of the reader UI found real problems; these are the changes.
+
+- **Today is capped in the reader** (12 briefings, 8 short items), whatever the
+  worker stored. The worker's own default line-up is far longer, and "8 to 12
+  cards" is a product rule, so the reader enforces it.
+- **A story link keeps working after the story leaves the edition.** The page looks
+  in the current edition first; if the story is not there, it loads the published
+  briefing by id and says it is from an earlier edition.
+- **A failed load is an error page, not "not found"**, and it is never kept: the
+  page cache does not store it and the service worker recognises it by a marker.
+- **The service worker does not make readers wait or re-download.** A stored page is
+  served if the network takes more than 4 seconds or answers with a server error;
+  an edition already stored is not fetched again; build files no stored page uses
+  are dropped.
+- **The reader never shows uncited text.** Sentences, glossary terms and timeline
+  entries that cite none of the card's sources are dropped on read, as a second
+  line of defence behind the worker's citation filter.
+- **On wide screens the note is a real sidenote**: non-modal, no scrim, and clicking
+  another sentence swaps it. On phones it stays a modal sheet.
+- **Our explanations moved to the serif.** The sans is now only publishers' words
+  and controls, so the typeface really does say who is speaking.
+- Not done from that review: a three-step headline scale, local-time timestamps,
+  filling the wide-screen margin at rest, and a Back-button close for the sheet.
+
+## 2026-11-24 — M7 (the parts that need no accounts)
+
+- **Offline reading with a hand-written service worker** (`web/public/sw.js`, about
+  120 lines, no library). Pages are network-first with a stored copy as fallback, so
+  a reader online always gets the newest edition. The Today screen tells the worker
+  which story pages belong to the edition; it stores them, with the scripts, styles
+  and fonts their HTML refers to, and drops stories from older editions. A page that
+  is not stored falls back to `/offline`. A library (Workbox, next-pwa) would do more
+  than this app needs and hide how it works.
+- **The worker stores pages, nothing about the reader.** Registered only in
+  production builds.
+- **Icons are one drawing.** `public/icon.svg` plus PNG sizes drawn from the same
+  shapes at build time (`app/icons/[size]`), so no binary files to keep in sync.
+- **About and Privacy describe the code as it is.** The About page lists where a
+  briefing can be wrong and says accuracy numbers are not published yet. The Privacy
+  page lists the two things kept on the device (read state, offline copy) and says
+  what the host sees. Both must change in the same pull request as the behavior.
+- **Contrast is measured, not eyeballed.** `docs/a11y.md` has the ratios computed
+  from the color tokens. One pair failed (green source numbers on marker yellow in
+  dark mode, 4.47:1) and was changed.
+
 ## 2026-11-24 — M5
 
 - **The citations are the interface.** The reader is set like an annotated scholarly

@@ -6,6 +6,7 @@ import {
   formatTimestamp,
   markGlossary,
   normalizeRating,
+  sentenceRuns,
   siglaFor,
   spectrumCounts,
   splitGlossary,
@@ -131,6 +132,26 @@ describe("splitLastWord", () => {
     const text = "Musk says SpaceX restricted Ukraine's Starlink connection";
     expect(splitLastWord(text).join("")).toBe(text);
   });
+
+  it("keeps a long ordinary word whole, but only the end of a longer one", () => {
+    expect(splitLastWord("It oversees telecommunications.")[1]).toBe("telecommunications.");
+    const address = "https://example.org/a/long/path/to/a/court/filing.pdf";
+    expect(splitLastWord(`See ${address}`)).toEqual([
+      "See https://example.org/a/long/path/t",
+      "o/a/court/filing.pdf",
+    ]);
+  });
+
+  it("does not take a headline without spaces for one long word", () => {
+    expect(splitLastWord("国会は新しい予算案を可決した")).toEqual(["国会は新しい予算案を可決し", "た"]);
+    expect(splitLastWord("予算案を可決 2026")).toEqual(["予算案を可決 ", "2026"]);
+  });
+
+  it("never cuts a character in half", () => {
+    const [lead, last] = splitLastWord("🗳️".repeat(30));
+    expect(lead + last).toBe("🗳️".repeat(30));
+    expect(lead.isWellFormed() && last.isWellFormed()).toBe(true);
+  });
 });
 
 describe("dates", () => {
@@ -149,6 +170,8 @@ describe("dates", () => {
   it("formats the edition date with its weekday", () => {
     expect(formatEditionDate("2026-10-26")).toBe("Monday 26 October 2026");
     expect(formatEditionDate("not a date")).toBe("not a date");
+    expect(formatEditionDate("2026-13-01")).toBe("2026-13-01");
+    expect(formatEditionDate("2026-02-31")).toBe("2026-02-31");
   });
 
   it("formats publisher timestamps in UTC and tolerates bad input", () => {
@@ -156,5 +179,47 @@ describe("dates", () => {
     expect(formatTimestamp("2026-10-25T20:46:52-04:00")).toBe("26 Oct, 00:46 UTC");
     expect(formatTimestamp(null)).toBeNull();
     expect(formatTimestamp("yesterday")).toBeNull();
+  });
+});
+
+describe("sentenceRuns", () => {
+  const flat = (r: ReturnType<typeof sentenceRuns>) =>
+    [...r.lead, r.tail].map((run) => run.text + (run.kind === "term" ? run.after : "")).join("");
+
+  it("splits off the last word so the source numbers can stay with it", () => {
+    const r = sentenceRuns([{ kind: "text", text: "The Fed held rates." }]);
+    expect(r).toEqual({
+      lead: [{ kind: "text", text: "The Fed held " }],
+      tail: { kind: "text", text: "rates." },
+    });
+  });
+
+  it("keeps the punctuation after a glossary term with the term", () => {
+    const r = sentenceRuns(splitGlossary("Access to Starshield, and more, was restored.", [term("Starshield")]));
+    const t = r.lead.find((run) => run.kind === "term");
+    expect(t).toMatchObject({ text: "Starshield", after: "," });
+    expect(flat(r)).toBe("Access to Starshield, and more, was restored.");
+  });
+
+  it("makes the term the tail when the sentence ends with it", () => {
+    const r = sentenceRuns(splitGlossary("Access was restored to Starshield.", [term("Starshield")]));
+    expect(r.tail).toMatchObject({ kind: "term", text: "Starshield", after: "." });
+    expect(flat(r)).toBe("Access was restored to Starshield.");
+  });
+
+  it("does not tie a long term to the source numbers: together they can be wider than a phone", () => {
+    const act = "International Emergency Economic Powers Act";
+    for (const text of [`The order cites the ${act}.`, `The order cites the ${act} `]) {
+      const r = sentenceRuns(splitGlossary(text, [term(act)]));
+      expect(r.lead.at(-1)).toMatchObject({ kind: "term", text: act });
+      expect(r.tail).toEqual({ kind: "text", text: "" });
+      expect(flat(r)).toBe(text.trimEnd());
+    }
+  });
+
+  it("loses no text in awkward cases", () => {
+    for (const text of ["Runoff", "Runoff.", "A runoff ", "(the runoff) follows", "", "One"]) {
+      expect(flat(sentenceRuns(splitGlossary(text, [term("runoff")])))).toBe(text.trimEnd());
+    }
   });
 });
