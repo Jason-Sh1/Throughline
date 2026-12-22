@@ -18,18 +18,80 @@ edition estimated above the cap.
 ## 1. Database (Supabase)
 
 1. The project `throughline-dev` is **paused** (Supabase pauses free projects after a
-   week without activity). Open it in the Supabase dashboard and click **Restore**.
-   A paused project keeps its data.
-2. Apply the migrations in `supabase/migrations/` that are not applied yet. From the
-   repo root, with the Supabase CLI linked to the project:
-   `supabase db push`
-   The two newest are `20261031000000_verification.sql` and
-   `20261124000000_verification_private.sql`.
-3. In the dashboard, copy three values (Project Settings):
-   - **Project URL** and the **anon / publishable key** (API settings). These are
+   week with too little activity). Open it in the Supabase dashboard and click **Resume
+   project**. A paused project keeps its data, but it can be resumed for only **90 days**;
+   after that there is just a backup to download. This one was already paused on
+   2026-11-24, so resume it before the end of January 2027. Supabase's email about the
+   pause has the exact date.
+2. Apply the migrations that are missing, the SQL files in `supabase/migrations/`. Do not
+   start with `supabase db push`: the first migrations went in through Supabase's
+   Management API (`ROADMAP.md`, M1), so the command-line tool (CLI) probably has no record
+   of them. It would try to create tables that exist and stop with an error such as
+   `type "bias_rating" already exists`. Compare first.
+
+   Run the commands in the repo's root folder. `--remote` means the hosted project; without
+   it, the CLI looks for a database on your own computer.
+
+   1. Install the CLI, version 3 or newer. Windows, with [Scoop](https://scoop.sh):
+      `scoop bucket add supabase https://github.com/supabase/scoop-bucket.git`, then
+      `scoop install supabase`. macOS: `brew install supabase/tap/supabase`. Check with
+      `supabase --version`; `scoop update supabase` updates an old one.
+   2. `supabase login` opens the browser to sign in.
+   3. `supabase link <project-ref>` connects this folder to the project. The ref is the 20
+      letters in its dashboard address, `supabase.com/dashboard/project/<project-ref>`.
+   4. `supabase migration list --remote` shows the files under "Local" and the CLI's record
+      under "Remote". If every line has both, nothing is missing: go on with step 1.3.
+   5. An empty "Remote" does not say whether the tables are there. Ask the database: paste
+      this into the dashboard's **SQL Editor**. It only reads.
+
+      ```sql
+      select * from (values
+        ('20261025000000', to_regclass('public.articles') is not null),
+        ('20261025010000', to_regproc('public.handle_new_user') is not null),
+        ('20261026000000', to_regclass('public.llm_batches') is not null),
+        ('20261031000000', exists (select from information_schema.columns
+           where table_schema = 'public' and table_name = 'sources' and column_name = 'kind')),
+        ('20261124000000', to_regclass('public.card_verifications') is not null)
+      ) as migrations (timestamp, already_there);
+      ```
+   6. Record the ones that say `true` as applied. This changes only the record, not the
+      tables. For the first three it is:
+
+      ```bash
+      supabase migration repair 20261025000000 20261025010000 20261026000000 --status applied --remote
+      ```
+
+      If "Remote" shows timestamps that no file has (the Management API can write its own),
+      the next step refuses to run until they are off the record:
+
+      ```bash
+      supabase migration repair <those timestamps> --status reverted --remote
+      ```
+   7. `supabase db push --dry-run --remote` only looks. It should list exactly the files that
+      said `false`, probably `20261031000000_verification.sql` and
+      `20261124000000_verification_private.sql`. Then `supabase db push --remote` applies
+      them. The CLI asks before it changes the hosted database: answer `y`.
+   8. `supabase migration list --remote` now has both on every line.
+3. Copy three values from the dashboard:
+   - **Project URL** and the **anon / publishable key** (Project Settings, API). These are
      safe to expose: row-level security only lets them read published editions.
-   - The **connection string** for the database (Database settings, "Session pooler"
-     works from GitHub Actions). This one is a secret: it bypasses row-level security.
+   - The **connection string** for the database: click **Connect** at the top of the project
+     and choose **Session pooler**. It looks like this:
+
+     ```
+     postgres://postgres.<project-ref>:[YOUR-PASSWORD]@aws-<region>.pooler.supabase.com:5432/postgres
+     ```
+
+     - Put the database password in place of `[YOUR-PASSWORD]`, brackets included. If it is
+       lost, set a new one under Database > Settings. One with only letters and digits saves
+       trouble: other characters have to be written as percent codes (`@` is `%40`).
+     - Only the Session pooler (port 5432) works. While the pipeline builds an edition it
+       holds a lock in the database, so that a second run cannot build, and pay for, the
+       same edition. The lock belongs to one database session. The Transaction pooler
+       (port 6543) can use another session for every query, so the lock would not hold.
+       The direct connection has only an IPv6 address on the free plan, which GitHub
+       Actions cannot reach.
+     - This one is a secret: it bypasses row-level security.
 
 Why it matters: the website reads through the anon key and sees only published
 editions; the pipeline writes through the connection string.
@@ -38,7 +100,8 @@ editions; the pipeline writes through the connection string.
 
 1. In the repository on GitHub: Settings > Secrets and variables > Actions.
    - Secrets `ANTHROPIC_API_KEY` and `GUARDIAN_API_KEY` already exist.
-   - Add secret **`DATABASE_URL`** = the connection string from step 1.3.
+   - Add secret **`DATABASE_URL`** = the connection string from step 1.3, with the
+     password filled in.
 2. Run it once by hand: Actions > **Editions** > Run workflow > slot `morning`.
    It ingests the feeds, clusters, writes and verifies the briefings, and publishes.
    The run's summary shows an "Edition" notice with the card count and cost.
@@ -54,6 +117,10 @@ editions; the pipeline writes through the connection string.
    `DATABASE_URL` secret, and it keeps running while editions are paused. Start it once
    by hand (Actions > Purge old article text > Run workflow): the log should end with
    "Purged raw text from 0 articles" on a new database.
+6. GitHub switches off the schedules of a public repository after **60 days without
+   activity in it**. Editions and the purge then stop, and no failed run tells you. Any
+   push counts as activity. To switch them back on: Actions > the workflow > **Enable
+   workflow**, once for each of the two.
 
 ## 3. Website (Vercel)
 
@@ -79,6 +146,28 @@ The site caches an edition for 5 minutes, so a new edition can take that long to
   compares against something.
 - Do the screen-reader and real-phone checks listed in `docs/a11y.md`.
 
+## 5. Once a week: the size of the database
+
+The free plan allows 500 MB. Above that, Supabase makes the database read-only: no new
+editions, and the purge cannot delete anything either. Nothing deletes old articles yet.
+The purge only empties their text; titles, links and, above all, the numbers used for
+clustering stay.
+
+Estimate, **not measured on the real database yet**: about 80 MB after the first run, then
+6 to 10 MB a day, so it is full after roughly 6 to 10 weeks. That is 5 KB per article
+(measured with made-up articles in the real tables) times the 1,200 new articles a day
+that the smoke run of 2026-11-24 found, or up to 2,000 with three runs a day, plus up to
+1 MB a day for the stored requests to Claude and its answers.
+
+Check it in the SQL Editor:
+
+```sql
+select pg_size_pretty(sum(pg_database_size(datname))) from pg_database;
+```
+
+At about 400 MB, decide: build a cleanup that deletes old articles, or pay for Supabase's
+Pro plan.
+
 ## Turning things off
 
 - Pause editions: set the `EDITIONS_ENABLED` variable to `false`. The nightly purge
@@ -87,7 +176,8 @@ The site caches an edition for 5 minutes, so a new edition can take that long to
 - Take the site down: delete or pause the Vercel project. The database is untouched.
 - Supabase pauses a free project by itself after a week with too little activity. Three
   editions a day are plenty. While editions are paused, the nightly purge alone may not
-  be enough.
+  be enough. Supabase sends a warning by email about a week before; opening the project
+  in the dashboard counts as activity. Once paused, it can be resumed for 90 days.
 
 ## Not part of this checklist
 
