@@ -106,3 +106,29 @@ Restrained: tinted neutrals plus two colors that each mean one thing.
 3. Never encode a rating, a side or a verdict by color.
 4. Lists and rules before cards and shadows.
 5. One overlay deep. If a second layer seems needed, the content belongs on the page.
+
+## Not visual: the worker's database connection
+
+While Claude works on a batch, the worker keeps one database connection open without
+using it, for up to 50 minutes. That connection holds the lock that stops a second run
+from building the same edition. Cloud networks forget connections that stay silent
+(Azure's load balancer after 4 minutes, by default). So after 60 silent seconds the
+worker sends a tiny "still here" packet, a TCP keepalive (`worker/common/db.py`).
+
+It protects against:
+
+- a network between the worker and Supabase that forgets silent connections;
+- waiting for an answer that never comes: if the other side has vanished, the connection
+  fails after about 3 minutes. Linux on its own needs more than 2 hours to notice.
+
+It does not protect against:
+
+- a restart or a pause of the database, or an outage of more than about 3 minutes;
+- limits on unused sessions in Supabase's pooler or in Postgres: a keepalive is not a
+  query, so it does not count as use;
+- trouble between the pooler and the database, which is a separate connection.
+
+In those cases the run fails and nothing is published. The batch is already recorded in
+`llm_batches`, so running the job again collects it instead of paying for it twice. The
+database may take a while to notice that the old connection is dead. Until then it keeps
+the lock, and the new run stops with "another build of edition 7 is running".

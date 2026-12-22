@@ -18,6 +18,9 @@ Short notes on non-obvious choices, newest first.
   UTC, would then be dated tomorrow, and because the reader shows the newest date first
   it would hide tomorrow's morning and midday editions. A run that is started again the
   next day keeps its date and slot. A date in the future is refused.
+- **The worker's database connection sends TCP keepalives**, because it is silent while a
+  batch runs and holds the build lock. `DESIGN.md`, last section, says what that does
+  and does not protect against.
 
 ## 2026-12-22 — Fixes from a second review of the site
 
