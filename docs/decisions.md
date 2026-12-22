@@ -9,6 +9,15 @@ Short notes on non-obvious choices, newest first.
   never ran while editions were switched off, although the text was still stored. As
   long as there is no `DATABASE_URL` secret it does nothing and stays green. After that,
   any problem turns the run red.
+- **An edition that was not published fails its run.** It used to be a green run with a
+  warning, and GitHub sends emails only about failed runs, so a missing edition stayed
+  unnoticed. The check is the last step, so the evening re-cluster still happens, and it
+  looks only at what this run recorded, never at an earlier edition.
+- **An edition gets the date its run was created, in US Eastern time.** The date used to
+  be the UTC day of the build. An evening run that GitHub starts late, after midnight
+  UTC, would then be dated tomorrow, and because the reader shows the newest date first
+  it would hide tomorrow's morning and midday editions. A run that is started again the
+  next day keeps its date and slot. A date in the future is refused.
 
 ## 2026-12-22 — Fixes from a second review of the site
 

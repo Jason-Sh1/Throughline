@@ -105,13 +105,19 @@ editions; the pipeline writes through the connection string.
 2. Run it once by hand: Actions > **Editions** > Run workflow > slot `morning`.
    It ingests the feeds, clusters, writes and verifies the briefings, and publishes.
    The run's summary shows an "Edition" notice with the card count and cost.
-   - If it says "Edition not published", a batch was still running: run the workflow
-     again with the same slot (and the same date, if midnight UTC has passed).
+   - If the run is red and says "Edition not published" because a batch was still
+     running, nothing is lost. Open the run again in an hour or so and choose **Re-run
+     jobs** > **Re-run failed jobs** (GitHub offers that for 30 days). It collects the
+     finished batch instead of paying for it twice, and keeps the slot and the date.
 3. When a manual run looks right, switch the schedule on: same settings page,
    **Variables** tab, add **`EDITIONS_ENABLED`** = `true`. Editions then build at
    10:30, 16:30 and 22:30 UTC. Set the variable to anything else to pause.
    - Optional variables `EDITION_FULL` and `EDITION_TAIL` change the edition size.
-4. Failures email you (GitHub's default for scheduled workflows).
+4. A failed run emails you, and an edition that was not published is a failed run. GitHub
+   writes to whoever created the workflow or last changed its schedule, if their
+   [notification settings](https://github.com/settings/notifications) allow emails
+   about Actions. When GitHub is very busy it can start a run late or skip it. A skipped
+   run is not a failed one, so look at the date on the Today screen now and then.
 5. Another workflow, **Purge old article text**, runs every night by itself and deletes
    article text older than 14 days, which the Privacy page promises. It needs only the
    `DATABASE_URL` secret, and it keeps running while editions are paused. Start it once
