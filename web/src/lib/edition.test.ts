@@ -189,6 +189,7 @@ describe("loading from Supabase", () => {
     process.env = { ...env };
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   function configure(responses: Record<string, unknown>) {
@@ -200,6 +201,10 @@ describe("loading from Supabase", () => {
       const key = Object.keys(responses).find((k) => url.includes(k));
       const body = key ? responses[key] : null;
       if (body === "fail") return { ok: false, status: 503, json: async () => ({}) };
+      if (body === "never answers") return new Promise(() => {});
+      if (body === "never finishes") {
+        return { ok: true, status: 200, json: () => new Promise(() => {}) };
+      }
       return { ok: true, status: 200, json: async () => body };
     });
     return calls;
@@ -259,5 +264,26 @@ describe("loading from Supabase", () => {
     expect((await getStory(56)).state).toBe("error");
     configure({ "/editions?": "fail" });
     expect((await getStory(10)).state).toBe("error");
+  });
+
+  it.each([
+    ["the edition", { "/editions?": "never answers" }],
+    ["the edition's cards", { "/edition_cards?": "never answers" }],
+    ["an earlier story", { "/cards?": "never answers" }],
+    ["an answer that stops halfway", { "/cards?": "never finishes" }],
+  ])("waits 5 seconds for %s, then reports an error", async (_, quiet) => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    configure({
+      "/editions?": [{ id: 7, edition_date: "2026-11-24", slot: "midday" }],
+      "/edition_cards?": [{ rank: 1, tier: "full", cards: { card: full } }],
+      ...quiet,
+    });
+    let state = "still waiting";
+    void getStory(56).then((result) => (state = result.state));
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(state).toBe("still waiting");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state).toBe("error");
   });
 });

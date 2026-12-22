@@ -13,6 +13,7 @@ import sample from "@/data/sample-edition.json";
 import type { Card, Edition, FullCard, OneLinerCard, Sentence, Source } from "./types";
 
 const REVALIDATE_SECONDS = 300;
+const READ_TIMEOUT_MS = 5000;
 
 interface RawEdition {
   edition_id?: number;
@@ -177,27 +178,50 @@ export function normalizeEdition(raw: RawEdition, isSample: boolean): Edition {
   };
 }
 
+/**
+ * One GET from Supabase's REST API, given up after READ_TIMEOUT_MS: a server that goes
+ * quiet must not keep a reader waiting. The limit covers the answer's body too. It is a
+ * race and not an AbortSignal, because Next drops the signal when it refreshes a cached
+ * answer, which is what most of these reads are.
+ */
+async function read<T>(url: string, key: string, path: string): Promise<T> {
+  const table = path.split("?")[0];
+  const load = async () => {
+    const res = await fetch(`${url.replace(/\/$/, "")}/rest/v1/${path}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      next: { revalidate: REVALIDATE_SECONDS },
+    });
+    if (!res.ok) throw new Error(`${table} request failed: ${res.status}`);
+    return (await res.json()) as T;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`${table} request took longer than ${READ_TIMEOUT_MS} ms`)),
+      READ_TIMEOUT_MS,
+    );
+  });
+  try {
+    return await Promise.race([load(), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchPublished(url: string, key: string): Promise<Edition | null> {
-  const headers = { apikey: key, Authorization: `Bearer ${key}` };
-  const opts = { headers, next: { revalidate: REVALIDATE_SECONDS } };
-  const base = `${url.replace(/\/$/, "")}/rest/v1`;
-  const edRes = await fetch(
-    `${base}/editions?status=eq.published&select=id,edition_date,slot&order=published_at.desc.nullslast,created_at.desc&limit=1`,
-    opts,
+  const [ed] = await read<{ id: number; edition_date: string; slot: string }[]>(
+    url,
+    key,
+    "editions?status=eq.published&select=id,edition_date,slot&order=published_at.desc.nullslast,created_at.desc&limit=1",
   );
-  if (!edRes.ok) throw new Error(`editions request failed: ${edRes.status}`);
-  const [ed] = (await edRes.json()) as { id: number; edition_date: string; slot: string }[];
   if (!ed) return null;
-  const cardRes = await fetch(
-    `${base}/edition_cards?edition_id=eq.${ed.id}&select=rank,tier,cards(card)&order=rank.asc`,
-    opts,
+  const rows = await read<
+    { rank: number; tier: string; cards: { card: Record<string, unknown> } | null }[]
+  >(
+    url,
+    key,
+    `edition_cards?edition_id=eq.${ed.id}&select=rank,tier,cards(card)&order=rank.asc`,
   );
-  if (!cardRes.ok) throw new Error(`edition_cards request failed: ${cardRes.status}`);
-  const rows = (await cardRes.json()) as {
-    rank: number;
-    tier: string;
-    cards: { card: Record<string, unknown> } | null;
-  }[];
   const cards = rows
     .filter((r) => r.cards) // a card that is not published is hidden by RLS and comes back null
     .map((r) => ({ ...r.cards!.card, rank: r.rank, tier: r.tier }));
@@ -236,13 +260,11 @@ async function fetchPublishedStory(
   key: string,
   clusterId: number,
 ): Promise<FullCard | null> {
-  const res = await fetch(
-    `${url.replace(/\/$/, "")}/rest/v1/cards?cluster_id=eq.${clusterId}&status=eq.published` +
-      "&select=card&order=created_at.desc&limit=5",
-    { headers: { apikey: key, Authorization: `Bearer ${key}` }, next: { revalidate: REVALIDATE_SECONDS } },
+  const rows = await read<{ card: Record<string, unknown> }[]>(
+    url,
+    key,
+    `cards?cluster_id=eq.${clusterId}&status=eq.published&select=card&order=created_at.desc&limit=5`,
   );
-  if (!res.ok) throw new Error(`cards request failed: ${res.status}`);
-  const rows = (await res.json()) as { card: Record<string, unknown> }[];
   for (const row of rows) {
     const card = normalizeCard(row.card);
     if (card?.tier === "full") return card;

@@ -17,6 +17,12 @@ Short notes on non-obvious choices, newest first.
 - **The service worker treats an error page like a server error**, whatever its
   status: if it holds a copy of the page, it shows the copy. To know, it reads the
   whole page first, still within its 4-second limit.
+- **Every read from Supabase has a 5-second limit.** There was none, so a story page
+  waited as long as a slow server took. The limit is a timer raced against the read,
+  not an `AbortSignal`: Next drops the signal when it refreshes a cached answer, and
+  with a signal it no longer merges a page's identical reads into one. A story that
+  cannot be loaded still takes about 10 seconds to say so, because Next asks for the
+  page's title once more when it builds the error page.
 
 ## 2026-11-24 — Reader UI review fixes
 
