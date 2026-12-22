@@ -23,6 +23,10 @@ Short notes on non-obvious choices, newest first.
   with a signal it no longer merges a page's identical reads into one. A story that
   cannot be loaded still takes about 10 seconds to say so, because Next asks for the
   page's title once more when it builds the error page.
+- **The newest edition is the one with the latest date and slot**, not the one that
+  was published last. Finishing yesterday's edition this morning used to put it on top
+  of today's. So an edition's date has to be right: one with a date in the future
+  would hide the real ones until that day has passed.
 
 ## 2026-11-24 — Reader UI review fixes
 

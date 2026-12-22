@@ -209,10 +209,13 @@ async function read<T>(url: string, key: string, path: string): Promise<T> {
 }
 
 async function fetchPublished(url: string, key: string): Promise<Edition | null> {
+  // The newest edition by its own date and slot, not by when it was published: one that
+  // is finished late must not push out a newer one. In alphabetical order the slots run
+  // evening, midday, morning, which is newest first.
   const [ed] = await read<{ id: number; edition_date: string; slot: string }[]>(
     url,
     key,
-    "editions?status=eq.published&select=id,edition_date,slot&order=published_at.desc.nullslast,created_at.desc&limit=1",
+    "editions?status=eq.published&select=id,edition_date,slot&order=edition_date.desc,slot.asc&limit=1",
   );
   if (!ed) return null;
   const rows = await read<
