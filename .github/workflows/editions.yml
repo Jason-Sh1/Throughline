@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: "Edition slot"
+        description: "Edition slot. Readers see the latest slot of a day: evening hides that day's morning and midday"
         type: choice
         options: [morning, midday, evening]
         default: morning

@@ -105,7 +105,7 @@ Claude: check items off as they're completed and add a one-line note (date, anyt
 
 ## Notes
 <!-- Claude appends dated notes here -->
-- 2026-12-22 (M7, M8): fixed the findings of a review before the first deploy; what changed and why is in `docs/decisions.md`. Still open: nothing deletes old articles, so the free 500 MB database will be full after an estimated 6 to 10 weeks of editions (`DEPLOY.md`, section 5).
+- 2026-12-22 (M7, M8): fixed the findings of a review before the first deploy; what changed and why is in `docs/decisions.md`. Still open: nothing deletes old articles, so the database passes the free 500 MB after an estimated 6 to 10 weeks of editions (`DEPLOY.md`, section 5).
 - 2026-11-24 (M5, part of M7): built before M6 because they need no accounts. M6 (sign-in, onboarding, personalization) is next and needs the Supabase Auth settings (magic link, site URL) set in the dashboard. The privacy page says article text is deleted after 14 days: `make purge` must be scheduled in M8 before launch for that to be true. When accounts arrive, update `/privacy` in the same pull request.
 - 2026-10-25 (M1): Starter feed URLs could not be fetched from the dev sandbox (news sites blocked), so treat them as unverified until the M2 fetcher runs. Ratings in feeds.yaml are placeholders until the AllSides import. 29 worker tests + RLS smoke test passing.
 - 2026-10-25 (M2): 90 worker tests passing locally against Postgres + pgvector. Fetchers are tested with mocked HTTP only, because the dev sandbox can't reach news sites, GDELT, the Guardian or Hugging Face. `ingest-smoke.yml` runs the real pipeline on GitHub Actions. Clustering explained in docs/clustering.md.

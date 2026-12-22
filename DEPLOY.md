@@ -19,10 +19,10 @@ edition estimated above the cap.
 
 1. The project `throughline-dev` is **paused** (Supabase pauses free projects after a
    week with too little activity). Open it in the Supabase dashboard and click **Resume
-   project**. A paused project keeps its data, but it can be resumed for only **90 days**;
-   after that there is just a backup to download. This one was already paused on
-   2026-11-24, so resume it before the end of January 2027. Supabase's email about the
-   pause has the exact date.
+   project**. A paused project keeps its data and can be resumed for
+   [1 year](https://supabase.com/docs/guides/platform/free-project-pausing); after that
+   there is just a backup to download. This one was already paused on 2026-11-24.
+   Supabase's email about the pause has the exact date.
 2. Apply the migrations that are missing, the SQL files in `supabase/migrations/`. Do not
    start with `supabase db push`: the first migrations went in through Supabase's
    Management API (`ROADMAP.md`, M1), so the command-line tool (CLI) probably has no record
@@ -73,8 +73,11 @@ edition estimated above the cap.
       them. The CLI asks before it changes the hosted database: answer `y`.
    8. `supabase migration list --remote` now has both on every line.
 3. Copy three values from the dashboard:
-   - **Project URL** and the **anon / publishable key** (Project Settings, API). These are
-     safe to expose: row-level security only lets them read published editions.
+   - The **Project URL** and the **publishable key**, which starts with `sb_publishable_`
+     (Settings > API Keys). If there is none yet, create one there. Both are safe to
+     expose: row-level security only lets them read published editions. Don't use the
+     `anon` key, the long one that starts with `eyJ`: Supabase is
+     [retiring it in early 2027](https://supabase.com/docs/guides/getting-started/api-keys).
    - The **connection string** for the database: click **Connect** at the top of the project
      and choose **Session pooler**. It looks like this:
 
@@ -93,7 +96,7 @@ edition estimated above the cap.
        Actions cannot reach.
      - This one is a secret: it bypasses row-level security.
 
-Why it matters: the website reads through the anon key and sees only published
+Why it matters: the website reads through the publishable key and sees only published
 editions; the pipeline writes through the connection string.
 
 ## 2. Pipeline (GitHub Actions)
@@ -108,7 +111,9 @@ editions; the pipeline writes through the connection string.
    - If the run is red and says "Edition not published" because a batch was still
      running, nothing is lost. Open the run again in an hour or so and choose **Re-run
      jobs** > **Re-run failed jobs** (GitHub offers that for 30 days). It collects the
-     finished batch instead of paying for it twice, and keeps the slot and the date.
+     finished batch and keeps the slot and the date. It also fetches the news again, so a
+     story that got new articles in the meantime is written, and paid for, a second time.
+     The cap per edition still applies.
 3. When a manual run looks right, switch the schedule on: same settings page,
    **Variables** tab, add **`EDITIONS_ENABLED`** = `true`. Editions then build at
    10:30, 16:30 and 22:30 UTC. Set the variable to anything else to pause.
@@ -134,11 +139,13 @@ editions; the pipeline writes through the connection string.
    Set **Root Directory** to `web`. Framework preset: Next.js. No build settings to change.
 2. Environment variables (Production and Preview):
    - `NEXT_PUBLIC_SUPABASE_URL` = the Project URL
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the anon / publishable key
-   Do **not** add `DATABASE_URL` or the service role key to Vercel. The website never
-   needs them.
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY` = the publishable key (only the name is the old one)
+   Do **not** add `DATABASE_URL` or a secret key (`sb_secret_...`, or the old
+   `service_role`) to Vercel. The website never needs them.
 3. Deploy. Without the two variables the site still works, but shows the bundled
-   sample edition with a "Sample edition" note.
+   sample edition with a "Sample edition" note. If Supabase was paused or down while
+   Vercel built the site, deploy again once it is back: until then every visit to the
+   Today screen waits for the database.
 4. Check on a phone: the Today screen shows today's edition, a story opens, tapping
    a sentence shows its sources, and "Add to Home Screen" installs it. Turn on
    airplane mode and reopen: the edition should still be readable.
@@ -154,13 +161,22 @@ The site caches an edition for 5 minutes, so a new edition can take that long to
 
 ## 5. Once a week: the size of the database
 
-The free plan allows 500 MB. Above that, Supabase makes the database read-only: no new
-editions, and the purge cannot delete anything either. Nothing deletes old articles yet.
-The purge only empties their text; titles, links and, above all, the numbers used for
-clustering stay.
+The free plan allows 500 MB, counted over all projects of your Supabase organization
+together. Above that, Supabase sends a notice, and after a grace period it can answer
+every request with an error (`402`). Readers would then keep seeing the last edition that
+loaded, and stories nobody has opened yet would fail.
+
+Act before that happens. Supabase counts the average size over the billing period, so a
+cleanup afterwards does not lift the block at once: it stays until the next billing period
+or until you pay for the Pro plan. The rules are on Supabase's pages about
+[database size](https://supabase.com/docs/guides/platform/database-size) and
+[fair use](https://supabase.com/docs/guides/platform/billing-faq#fair-use-policy).
+
+Nothing deletes old articles yet. The purge only empties their text; titles, links and,
+above all, the numbers used for clustering stay.
 
 Estimate, **not measured on the real database yet**: about 80 MB after the first run, then
-6 to 10 MB a day, so it is full after roughly 6 to 10 weeks. That is 5 KB per article
+6 to 10 MB a day, so it passes 500 MB after roughly 6 to 10 weeks. That is 5 KB per article
 (measured with made-up articles in the real tables) times the 1,200 new articles a day
 that the smoke run of 2026-11-24 found, or up to 2,000 with three runs a day, plus up to
 1 MB a day for the stored requests to Claude and its answers.
@@ -183,7 +199,8 @@ Pro plan.
 - Supabase pauses a free project by itself after a week with too little activity. Three
   editions a day are plenty. While editions are paused, the nightly purge alone may not
   be enough. Supabase sends a warning by email about a week before; opening the project
-  in the dashboard counts as activity. Once paused, it can be resumed for 90 days.
+  in the dashboard counts as activity. Once paused, it can be resumed for 1 year, and
+  until you do, the nightly purge fails and emails you every night.
 
 ## Not part of this checklist
 
